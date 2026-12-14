@@ -58,7 +58,7 @@ function home(state) {
   const total = state.decks.reduce((sum, deck) => sum + deck.cards.length, 0);
   return `<section class="hero"><div class="hero-copy"><h1>Учить и запоминать</h1>
     <p>Собирайте карточки по темам и повторяйте их, когда подойдёт срок.</p>
-    ${link('Начать повторение →','review','lime')}</div><div class="illustration" aria-hidden="true"><i></i><i></i><i></i></div></section>
+    ${link('Начать повторение','review')}</div></section>
     <section class="metrics" aria-label="Обзор">${metric(state.decks.length,'Колоды')}${metric(total,'Карточки')}${metric(queue(state).length,'К повторению')}</section>
     <section aria-labelledby="deck-title"><div class="row"><h2 id="deck-title">Мои колоды</h2>
     ${actions(search('Поиск по колодам') + btn('+ Новая колода','deck'))}</div>
@@ -70,7 +70,7 @@ function search(label) {
 function deckResults(state) {
   const filtered = state.decks.filter(deck => match(deck.name + ' ' + deck.description));
   if (!filtered.length) return '<div class="heading">' + empty(filter.trim() ? 'Колоды не найдены.' : 'Создайте первую колоду.') + '</div>';
-  return '<div class="grid">' + filtered.map(deck => `<article class="deck"><span class="deck-icon" aria-hidden="true">▤</span>
+  return '<div class="grid">' + filtered.map(deck => `<article class="deck">
       <h3>${esc(deck.name)}</h3><p class="muted">${esc(deck.description)}</p>
       <small>Карточки: ${deck.cards.length} · К повторению: ${queue(state, deck.id).length}</small>
       ${link('Открыть →','decks/' + deck.id,'ghost')}</article>`).join('') + '</div>';
@@ -80,7 +80,7 @@ function deckPage(state, deck) {
     <div class="row"><h1>${esc(deck.name)}</h1>${actions(btn('Изменить','deck','ghost',deck.id) + btn('Удалить','delete-deck','danger',deck.id))}</div>
     <p class="muted">${esc(deck.description)}</p></div>
     <div class="row heading">${search('Поиск по карточкам')}
-    ${actions(btn('Из текста','generate','ghost') + btn('+ Карточка','card') + link('Повторить (' + queue(state, deck.id).length + ')','review/' + deck.id,'lime'))}</div>
+    ${actions(btn('Из текста','generate','ghost') + btn('+ Карточка','card') + link('Повторить (' + queue(state, deck.id).length + ')','review/' + deck.id,''))}</div>
     <div id="results" class="stack">${cardResults(deck)}</div>`;
 }
 function cardResults(deck) {
@@ -98,7 +98,7 @@ function reviewPage(state, deckId, deck) {
     const due = queue(state, deckId);
     return `<section class="study"><div class="heading"><h1>Повторение</h1><p class="muted">${esc(deck?.name ?? 'Все колоды')}</p></div>
       <div class="panel"><div class="study-text">${due.length ? 'Карточки на сегодня: ' + due.length : 'На сегодня всё'}</div>
-      ${due.length ? 'Откройте ответ и оцените, удалось ли его вспомнить.' : 'Добавьте новые карточки или вернитесь, когда подойдёт срок.'}</div>
+      ${due.length ? 'Впишите свой ответ или сразу откройте ответ карточки.' : 'Добавьте новые карточки или вернитесь, когда подойдёт срок.'}</div>
       ${due.length ? btn('Начать сессию','start') : link('К колодам','decks','ghost')}</section>`;
   }
   const card = session.cards[session.index];
@@ -107,9 +107,15 @@ function reviewPage(state, deckId, deck) {
   return `<section class="study"><div class="row heading"><h2>Повторение</h2><small>${session.index + 1} из ${session.cards.length}</small></div>
     <div class="progress" aria-hidden="true"><span style="width:${session.index * 100 / session.cards.length}%"></span></div>
     <div class="panel"><small>${esc(card.deckName)}</small><p class="study-text">${esc(card.question)}</p>
-    ${session.revealed ? '<p class="study-text">' + esc(card.answer) + '</p>' : ''}</div>
-    ${actions(session.revealed ? ratings.map(rating => btn(rating.name,'rate',rating.id === 'easy' ? 'lime' : 'ghost',rating.id)).join('') :
-      btn('Показать ответ','reveal'))}</section>`;
+    ${session.revealed ? `<div class="answer-pair">
+      ${session.answer ? `<section><h3>Ваш ответ</h3><p class="answer-text">${esc(session.answer)}</p></section>` : ''}
+      <section><h3>Ответ карточки</h3><p class="answer-text">${esc(card.answer)}</p></section>
+    </div>` : `<form id="review-answer" class="form">
+      <label for="written-answer">Ваш ответ<textarea id="written-answer" name="answer" rows="3" maxlength="1200"></textarea></label>
+      <div class="actions"><button type="submit">Показать ответ</button></div>
+    </form>`}</div>
+    ${session.revealed ? actions(ratings.map(rating => btn(rating.name, 'rate', rating.id === 'easy' ? '' : 'ghost', rating.id)).join('')) : ''}
+    </section>`;
 }
 function statsPage(state) {
   const info = stats(state.events);
@@ -217,14 +223,9 @@ view.addEventListener('click', event => {
         });
         break;
       case 'start':
-        session = {id:id(), cards:queue(state, deckId), index:0, easy:0, revealed:false};
+        session = {id:id(), cards:queue(state, deckId), index:0, easy:0, revealed:false, answer:''};
         render();
-        view.querySelector('[data-action="reveal"]')?.focus();
-        break;
-      case 'reveal':
-        session.revealed = true;
-        render();
-        view.querySelector('[data-action="rate"]')?.focus();
+        view.querySelector('#written-answer')?.focus();
         break;
       case 'rate': {
         if (!session.revealed) break;
@@ -233,13 +234,22 @@ view.addEventListener('click', event => {
         session.index++;
         session.easy += Number(selected === 'easy');
         session.revealed = false;
+        session.answer = '';
         render();
-        view.querySelector('[data-action="reveal"], .study a')?.focus();
+        view.querySelector('#written-answer, .study a')?.focus();
         break;
       }
       case 'reset': session = null; render(); break;
     }
   } catch (error) { notify(error.message); }
+});
+view.addEventListener('submit', event => {
+  if (event.target.id !== 'review-answer') return;
+  event.preventDefault();
+  session.answer = new FormData(event.target).get('answer').trim();
+  session.revealed = true;
+  render();
+  view.querySelector('[data-action="rate"]')?.focus();
 });
 view.addEventListener('input', event => {
   if (event.target.type !== 'search') return;
