@@ -1,0 +1,6 @@
+services:
+  - type: web
+    runtime: static
+    name: kamil-flashcards
+    buildCommand: test -f public/index.html
+    staticPublishPath: ./public
